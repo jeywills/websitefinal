@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Rules</title>
+<style>
+  :root { --bg: #f4efe6; --ink: #1d2a33; --dim: #8a8478; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11161a; --ink: #e8dcc4; --dim: #7d8084; } }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; background: var(--bg); color: var(--ink); font: 13px/1.5 ui-monospace, monospace; }
+  body { display: flex; flex-direction: column; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; padding: 12px 16px; }
+  header b { font-weight: normal; font-size: 22px; min-width: 5ch; }
+  button, input[type=number] { font: inherit; color: inherit; background: none; border: 1px solid var(--dim);
+    border-radius: 4px; padding: 3px 10px; cursor: pointer; }
+  input[type=number] { width: 9ch; cursor: text; }
+  button:hover { border-color: var(--ink); }
+  input[type=range] { width: 160px; accent-color: var(--ink); }
+  .bits { display: flex; gap: 6px; }
+  .bit { display: grid; gap: 2px; justify-items: center; cursor: pointer; }
+  .bit i { display: flex; } .bit i s { width: 7px; height: 7px; border: 1px solid var(--ink); text-decoration: none; }
+  .bit i s.on, .bit u.on { background: var(--ink); }
+  .bit u { width: 7px; height: 7px; border: 1px solid var(--ink); text-decoration: none; margin-top: 1px; }
+  main { flex: 1; min-height: 0; padding: 0 16px 8px; }
+  canvas { width: 100%; height: 100%; display: block; image-rendering: pixelated; }
+  footer { padding: 0 16px 10px; color: var(--dim); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <b id="label">rule 30</b>
+  <div class="bits" id="bits" title="click a pattern to flip what it becomes"></div>
+  <label>rule <input id="num" type="number" min="0" max="255" value="30"></label>
+  <label>cell <input id="size" type="range" min="1" max="6" value="2"></label>
+  <button id="seed">seed: centre</button>
+  <button id="rnd">random rule</button>
+</header>
+<main><canvas id="c"></canvas></main>
+<footer>Each bit shows a 3-cell neighbourhood (top) and what its middle cell becomes (below). Try 30, 90, 110, 126, 150. Keys: &larr; &rarr; step the rule, r random.</footer>
+<script>
+const $ = id => document.getElementById(id);
+const canvas = $('c'), ctx = canvas.getContext('2d');
+let rule = 30, cell = 2, centre = true;
+const hashRule = parseInt(location.hash.slice(1), 10);
+if (hashRule >= 0 && hashRule <= 255) rule = hashRule;
+
+function renderBits() {
+  $('bits').innerHTML = '';
+  for (let n = 7; n >= 0; n--) {
+    const d = document.createElement('div'); d.className = 'bit';
+    const top = [4, 2, 1].map(m => `<s class="${n & m ? 'on' : ''}"></s>`).join('');
+    d.innerHTML = `<i>${top}</i><u class="${rule >> n & 1 ? 'on' : ''}"></u>`;
+    d.onclick = () => setRule(rule ^ (1 << n));
+    $('bits').appendChild(d);
+  }
+}
+
+function paint() {
+  const box = canvas.parentElement.getBoundingClientRect();
+  const dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = box.width * dpr; canvas.height = box.height * dpr;
+  const px = Math.max(1, Math.round(cell * dpr));
+  const cols = Math.floor(canvas.width / px), rows = Math.floor(canvas.height / px);
+  const cs = getComputedStyle(document.documentElement);
+  ctx.fillStyle = cs.getPropertyValue('--bg'); ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.fillStyle = cs.getPropertyValue('--ink');
+  let row = new Uint8Array(cols);
+  if (centre) row[cols >> 1] = 1; else for (let i = 0; i < cols; i++) row[i] = Math.random() < 0.5;
+  for (let y = 0; y < rows; y++) {
+    for (let x = 0; x < cols; x++) if (row[x]) ctx.fillRect(x * px, y * px, px, px);
+    const next = new Uint8Array(cols);
+    for (let x = 0; x < cols; x++) {
+      const n = row[(x - 1 + cols) % cols] << 2 | row[x] << 1 | row[(x + 1) % cols];
+      next[x] = rule >> n & 1;
+    }
+    row = next;
+  }
+}
+
+function setRule(r) {
+  rule = (r + 256) % 256;
+  $('label').textContent = 'rule ' + rule; $('num').value = rule;
+  history.replaceState(null, '', '#' + rule);
+  renderBits(); paint();
+}
+
+$('num').oninput = e => { const v = parseInt(e.target.value, 10); if (v >= 0 && v <= 255) setRule(v); };
+$('size').oninput = e => { cell = +e.target.value; paint(); };
+$('seed').onclick = e => { centre = !centre; e.target.textContent = 'seed: ' + (centre ? 'centre' : 'random'); paint(); };
+$('rnd').onclick = () => setRule(Math.random() * 256 | 0);
+addEventListener('resize', paint);
+addEventListener('keydown', e => {
+  if (e.target.tagName === 'INPUT' && e.target.type === 'number') return;
+  if (e.key === 'ArrowRight') setRule(rule + 1);
+  if (e.key === 'ArrowLeft') setRule(rule - 1);
+  if (e.key === 'r') setRule(Math.random() * 256 | 0);
+});
+setRule(rule);
+</script>
+</body>
+</html>
