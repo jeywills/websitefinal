@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Harmonograph</title>
+<style>
+  :root { --bg: #f4efe6; --ink: #1d2a33; --accent: #c8553d; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11161a; --ink: #e8dcc4; --accent: #e07a5f; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  p { position: fixed; left: 16px; bottom: 12px; margin: 0; font: 12px/1.4 ui-monospace, monospace;
+      color: var(--ink); opacity: .45; user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p>click: new drawing &middot; s: save png</p>
+<script>
+// Harmonograph: two pendulums per axis, each a damped sine. Sum them and plot x(t), y(t).
+// Frequencies near small integer ratios give the closed, lace-like figures.
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let seed, t, params, raf, dpr;
+
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let x = Math.imul(a ^ a >>> 15, 1 | a);
+    x = x + Math.imul(x ^ x >>> 7, 61 | x) ^ x; return ((x ^ x >>> 14) >>> 0) / 4294967296; };
+}
+const css = n => getComputedStyle(document.documentElement).getPropertyValue(n).trim();
+
+function pendulum(rand, base) {
+  // Detune slightly from a clean ratio so the figure slowly precesses instead of repeating.
+  const ratio = [1, 2, 3, 3/2, 4/3, 5/4][rand() * 6 | 0];
+  return { f: base * ratio + (rand() - 0.5) * 0.004, p: rand() * 6.283,
+           a: 0.5 + rand() * 0.5, d: 0.0004 + rand() * 0.0008 };
+}
+
+function draw(s) {
+  cancelAnimationFrame(raf);
+  seed = s ?? (Math.random() * 1e9 | 0);
+  history.replaceState(null, '', '#' + seed);
+  const rand = mulberry32(seed);
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  canvas.width = innerWidth * dpr; canvas.height = innerHeight * dpr;
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, canvas.width, canvas.height);
+  const base = 0.06 + rand() * 0.04;
+  params = { x: [pendulum(rand, base), pendulum(rand, base)], y: [pendulum(rand, base), pendulum(rand, base)] };
+  t = 0;
+  const cx = canvas.width / 2, cy = canvas.height / 2;
+  const R = Math.min(canvas.width, canvas.height) * 0.46;
+  const pos = (axis, tt) => params[axis].reduce((s, q) =>
+    s + q.a * Math.sin(q.f * tt + q.p) * Math.exp(-q.d * tt), 0) / 2;
+  let px = cx + pos('x', 0) * R, py = cy + pos('y', 0) * R;
+  const ink = css('--ink'), accent = css('--accent');
+
+  function frame() {
+    for (let i = 0; i < 120; i++) {
+      t += 0.4;
+      const x = cx + pos('x', t) * R, y = cy + pos('y', t) * R;
+      const fresh = Math.exp(-t * 0.0006); // early strokes lean toward the accent colour
+      ctx.strokeStyle = fresh > 0.55 ? accent : ink;
+      ctx.globalAlpha = 0.16 + 0.2 * fresh;
+      ctx.lineWidth = dpr * 0.8;
+      ctx.beginPath(); ctx.moveTo(px, py); ctx.lineTo(x, y); ctx.stroke();
+      px = x; py = y;
+    }
+    if (t < 9000) raf = requestAnimationFrame(frame);
+  }
+  frame();
+}
+
+addEventListener('click', () => draw());
+addEventListener('resize', () => draw(seed));
+addEventListener('hashchange', () => { const n = parseInt(location.hash.slice(1), 10); if (Number.isFinite(n) && n !== seed) draw(n); });
+addEventListener('keydown', e => {
+  if (e.key === 's') { const a = document.createElement('a'); a.download = `harmonograph-${seed}.png`;
+    a.href = canvas.toDataURL('image/png'); a.click(); }
+});
+const h = parseInt(location.hash.slice(1), 10);
+draw(Number.isFinite(h) ? h : undefined);
+</script>
+</body>
+</html>
