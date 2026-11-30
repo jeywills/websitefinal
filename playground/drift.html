@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Drift</title>
+<style>
+  :root { --bg: #f4efe6; --ink: #1d2a33; color-scheme: light dark; }
+  @media (prefers-color-scheme: dark) { :root { --bg: #11161a; --ink: #e8dcc4; } }
+  html, body { margin: 0; height: 100%; background: var(--bg); overflow: hidden; }
+  canvas { display: block; width: 100vw; height: 100vh; cursor: crosshair; }
+  p { position: fixed; left: 16px; bottom: 12px; margin: 0; font: 12px/1.4 ui-monospace, monospace;
+      color: var(--ink); opacity: .45; user-select: none; }
+</style>
+</head>
+<body>
+<canvas id="c"></canvas>
+<p>click: reseed &middot; space: pause &middot; s: save png</p>
+<script>
+// Drift: particles follow a smooth noise-driven angle field and leave faint trails.
+// Everything here is seeded, so a given seed always grows the same picture.
+const canvas = document.getElementById('c');
+const ctx = canvas.getContext('2d');
+let W, H, dpr, seed, particles, paused = false, frame = 0;
+
+function mulberry32(a) {
+  return () => { a |= 0; a = a + 0x6D2B79F5 | 0; let t = Math.imul(a ^ a >>> 15, 1 | a);
+    t = t + Math.imul(t ^ t >>> 7, 61 | t) ^ t; return ((t ^ t >>> 14) >>> 0) / 4294967296; };
+}
+
+// Cheap smooth noise: a sum of a few sines with seeded phases and frequencies.
+function makeField(rand) {
+  const waves = Array.from({ length: 5 }, () => ({
+    fx: (rand() * 2 + 0.6) / 400, fy: (rand() * 2 + 0.6) / 400,
+    px: rand() * 6.28, py: rand() * 6.28, amp: rand() * 0.6 + 0.4,
+  }));
+  return (x, y) => {
+    let s = 0;
+    for (const w of waves) s += w.amp * Math.sin(x * w.fx + w.px) * Math.cos(y * w.fy + w.py);
+    return s * 2.2;
+  };
+}
+
+function css(name) { return getComputedStyle(document.documentElement).getPropertyValue(name).trim(); }
+
+function reseed(s) {
+  seed = s ?? (Math.random() * 1e9 | 0);
+  const rand = mulberry32(seed);
+  const field = makeField(rand);
+  const hue = rand() * 360;
+  dpr = Math.min(devicePixelRatio || 1, 2);
+  W = canvas.width = innerWidth * dpr; H = canvas.height = innerHeight * dpr;
+  ctx.fillStyle = css('--bg'); ctx.fillRect(0, 0, W, H);
+  particles = Array.from({ length: 900 }, () => ({
+    x: rand() * W, y: rand() * H, age: 0, life: 200 + rand() * 400,
+    tint: rand() < 0.08,
+  }));
+  reseed.field = field; reseed.hue = hue;
+  history.replaceState(null, '', '#' + seed);
+  frame = 0;
+}
+
+function step() {
+  if (!paused) {
+    const { field, hue } = reseed;
+    const ink = css('--ink');
+    for (const p of particles) {
+      const a = field(p.x / dpr, p.y / dpr);
+      const nx = p.x + Math.cos(a) * 1.4 * dpr, ny = p.y + Math.sin(a) * 1.4 * dpr;
+      const fade = Math.sin(Math.PI * Math.min(p.age / p.life, 1)); // ease in and out
+      ctx.strokeStyle = p.tint ? `hsla(${hue}, 70%, 55%, ${0.35 * fade})` : ink;
+      ctx.globalAlpha = p.tint ? 1 : 0.12 * fade;
+      ctx.lineWidth = dpr * (p.tint ? 1.2 : 0.7);
+      ctx.beginPath(); ctx.moveTo(p.x, p.y); ctx.lineTo(nx, ny); ctx.stroke();
+      p.x = nx; p.y = ny; p.age++;
+      if (p.age > p.life || p.x < 0 || p.y < 0 || p.x > W || p.y > H) {
+        p.x = Math.random() * W; p.y = Math.random() * H; p.age = 0;
+      }
+    }
+    ctx.globalAlpha = 1;
+    frame++;
+  }
+  requestAnimationFrame(step);
+}
+
+addEventListener('click', () => reseed());
+addEventListener('resize', () => reseed(seed));
+addEventListener('keydown', e => {
+  if (e.key === ' ') { paused = !paused; e.preventDefault(); }
+  if (e.key === 's') { const a = document.createElement('a'); a.download = `drift-${seed}.png`;
+    a.href = canvas.toDataURL('image/png'); a.click(); }
+});
+
+const fromHash = parseInt(location.hash.slice(1), 10);
+reseed(Number.isFinite(fromHash) ? fromHash : undefined);
+step();
+</script>
+</body>
+</html>
